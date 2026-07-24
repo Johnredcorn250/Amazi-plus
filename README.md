@@ -44,6 +44,12 @@ You can also set your goal remotely the same way, e.g. `?goal=3` sets a 3-liter 
 
 ## Notes
 
-- Data is stored locally in the browser (`localStorage`) — it lives on whichever device/browser you use the app in, and resets automatically each day at midnight. There's no login or server, so it won't sync across devices unless you always open it from the same phone.
+- Data now lives in a free Firebase Realtime Database (project `hydration-tracker-f003c`), not just your browser. That's what makes the NFC tag (which opens in Safari) and your Home Screen icon show the same numbers — both read and write the same shared total. It resets automatically each day.
+- The database is locked down with security rules so only this app's specific data path can be read or written — see the "How the data is secured" section below if you're curious.
+- Firebase's free Spark plan has no cost and no credit card on file. A personal water log is nowhere near its limits.
 - The daily goal defaults to 2.5 L — tap the gear icon in the app to change it any time.
-- Want multi-device sync, a history page, or reminders baked into this? That would need a small backend (e.g. Google Sheets or a free database) — happy to build that next if useful.
+- If you're offline when you tap the tag, the log won't save until you're back online — there's no offline queue for the shared data (the app itself still opens fine offline thanks to the service worker, just without saving a new entry).
+
+## How the data is secured
+
+The app's Firebase config (in `index.html`) isn't a secret — it's meant to be visible in client-side code, and since GitHub Pages requires a public repo on the free plan, anyone could technically find it. What actually protects your data is the database's security rules, which only allow reading and writing at one specific, randomly generated path (`hydration/79d2e44039d2c403ac8e4f5935b5a8ed`) and deny everything else. That's a reasonable, low-stakes setup for a personal hydration log — not something to reuse for sensitive data.

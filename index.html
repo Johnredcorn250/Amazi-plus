@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
-<title>Amazi Plus</title>
+<title>Hydration — Water Tracker</title>
 <meta name="theme-color" content="#0a1628">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -378,12 +378,29 @@
 
 <div class="confetti-layer" id="confettiLayer"></div>
 
+<div id="syncBadge" style="position:fixed; bottom:14px; left:50%; transform:translateX(-50%); background:rgba(4,10,20,.75); border:1px solid var(--card-border); color:var(--text-dim); font-size:11px; padding:5px 12px; border-radius:999px; opacity:0; transition:opacity .3s ease; pointer-events:none;">Connecting…</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-database-compat.js"></script>
 <script>
 (function(){
-  var STORAGE_KEY = 'hydrationTrackerState';
   var DEFAULT_GOAL_L = 2.5;
   var WATER_Y_EMPTY = 378;
   var WATER_Y_FULL = 60;
+  var DATA_PATH = 'hydration/79d2e44039d2c403ac8e4f5935b5a8ed';
+
+  var firebaseConfig = {
+    apiKey: "AIzaSyCE9lLkV0zwNh7nrwY53jrodlOWxLRzy10",
+    authDomain: "hydration-tracker-f003c.firebaseapp.com",
+    databaseURL: "https://hydration-tracker-f003c-default-rtdb.firebaseio.com",
+    projectId: "hydration-tracker-f003c",
+    storageBucket: "hydration-tracker-f003c.firebasestorage.app",
+    messagingSenderId: "210148540249",
+    appId: "1:210148540249:web:2e3a89a3770731b6d51648"
+  };
+
+  firebase.initializeApp(firebaseConfig);
+  var dbRef = firebase.database().ref(DATA_PATH);
 
   function pad(n){ return n < 10 ? '0' + n : '' + n; }
   function todayStr(d){
@@ -391,20 +408,16 @@
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   }
 
-  function loadState(){
-    var raw = null;
-    try { raw = localStorage.getItem(STORAGE_KEY); } catch (e) {}
-    var state = raw ? JSON.parse(raw) : null;
-    if (!state) {
-      state = { goalL: DEFAULT_GOAL_L, date: todayStr(), loggedMl: 0, history: {}, log: [] };
-    }
+  function normalizeState(raw){
+    var state = raw || {};
     if (typeof state.goalL !== 'number' || isNaN(state.goalL)) state.goalL = DEFAULT_GOAL_L;
     if (!state.history) state.history = {};
     if (!state.log) state.log = [];
     if (typeof state.loggedMl !== 'number' || isNaN(state.loggedMl)) state.loggedMl = 0;
+    if (!state.date) state.date = todayStr();
 
     if (state.date !== todayStr()) {
-      if (state.date) state.history[state.date] = state.loggedMl;
+      state.history[state.date] = state.loggedMl;
       state.date = todayStr();
       state.loggedMl = 0;
       state.log = [];
@@ -412,12 +425,35 @@
     return state;
   }
 
-  function saveState(){
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  var state = null;
+  var hasAppliedUrlParams = false;
+  var syncBadge = document.getElementById('syncBadge');
+
+  function showBadge(text, autoHide){
+    syncBadge.textContent = text;
+    syncBadge.style.opacity = '1';
+    if (autoHide) setTimeout(function(){ syncBadge.style.opacity = '0'; }, 1600);
   }
 
-  var state = loadState();
-  saveState();
+  function saveState(){
+    dbRef.set(state).then(function(){
+      showBadge('Synced', true);
+    }).catch(function(){
+      showBadge('Offline — will retry', false);
+    });
+  }
+
+  dbRef.on('value', function(snapshot){
+    state = normalizeState(snapshot.val());
+    render();
+
+    if (!hasAppliedUrlParams) {
+      hasAppliedUrlParams = true;
+      applyUrlParams();
+    }
+  }, function(){
+    showBadge('Offline — check connection', false);
+  });
 
   var els = {
     waterGroup: document.getElementById('waterGroup'),
@@ -435,6 +471,7 @@
   function goalMl(){ return Math.max(state.goalL, 0.1) * 1000; }
 
   function render(){
+    if (!state) return;
     var percent = Math.min(state.loggedMl / goalMl(), 1);
     var y = WATER_Y_EMPTY - percent * (WATER_Y_EMPTY - WATER_Y_FULL);
     els.waterGroup.style.transform = 'translateY(' + y.toFixed(1) + 'px)';
@@ -580,21 +617,21 @@
     if (e.target === els.settingsOverlay) els.settingsOverlay.classList.remove('open');
   });
 
-  var params = new URLSearchParams(window.location.search);
-  var didApplyParams = false;
-  if (params.has('add')) {
-    var addVal = parseInt(params.get('add'), 10);
-    if (addVal > 0) { addWater(addVal); didApplyParams = true; }
+  function applyUrlParams(){
+    var params = new URLSearchParams(window.location.search);
+    var didApplyParams = false;
+    if (params.has('add')) {
+      var addVal = parseInt(params.get('add'), 10);
+      if (addVal > 0) { addWater(addVal); didApplyParams = true; }
+    }
+    if (params.has('goal')) {
+      var goalVal = parseFloat(params.get('goal'));
+      if (goalVal > 0) { setGoal(goalVal); didApplyParams = true; }
+    }
+    if (didApplyParams) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
   }
-  if (params.has('goal')) {
-    var goalVal = parseFloat(params.get('goal'));
-    if (goalVal > 0) { setGoal(goalVal); didApplyParams = true; }
-  }
-  if (didApplyParams) {
-    window.history.replaceState(null, '', window.location.pathname);
-  }
-
-  render();
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
